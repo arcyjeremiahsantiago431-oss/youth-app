@@ -1,7 +1,25 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
+import { useState } from "react";
+import { fieldControlClass } from "@/lib/form-field-styles";
+import { RequiredStar } from "@/components/form/required-star";
 
 export default function LoginPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [attempted, setAttempted] = useState(false);
+
+  const emailInvalid = attempted && !email.trim();
+  const passwordInvalid = attempted && !password.trim();
+
+  const trySignIn = () => {
+    setAttempted(true);
+    if (!email.trim() || !password.trim()) return;
+    // Auth wiring comes next — UI validation only for now.
+  };
+
   return (
     <main className="min-h-screen px-4 py-8 sm:px-6 sm:py-12">
       <div className="mx-auto grid w-full max-w-6xl gap-6 lg:grid-cols-2">
@@ -25,8 +43,8 @@ export default function LoginPage() {
               CYAM Leader Hub
             </h1>
             <p className="max-w-md text-sm leading-relaxed text-slate-600 sm:text-base">
-              Manage attendance, care follow-ups, and ministry finances in one clean
-              workspace built for CYAM leaders.
+              Manage attendance, care follow-ups, and ministry finances in one clean workspace
+              built for CYAM leaders.
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
               <article className="rounded-xl border border-slate-200 bg-white p-3">
@@ -54,29 +72,62 @@ export default function LoginPage() {
               </p>
             </div>
 
-            <form className="space-y-4">
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                trySignIn();
+              }}
+              noValidate
+            >
               <label className="block space-y-2">
                 <span className="text-sm font-medium text-slate-700">
                   Email address
+                  <RequiredStar />
                 </span>
                 <input
                   type="email"
+                  name="email"
+                  autoComplete="email"
                   placeholder="leader@church.org"
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  aria-invalid={emailInvalid}
+                  aria-describedby={emailInvalid ? "login-email-error" : undefined}
+                  className={fieldControlClass(emailInvalid)}
                 />
+                {emailInvalid ? (
+                  <p id="login-email-error" className="text-xs text-rose-600">
+                    Enter your email to continue.
+                  </p>
+                ) : null}
               </label>
 
               <label className="block space-y-2">
-                <span className="text-sm font-medium text-slate-700">Password</span>
+                <span className="text-sm font-medium text-slate-700">
+                  Password
+                  <RequiredStar />
+                </span>
                 <input
                   type="password"
+                  name="password"
+                  autoComplete="current-password"
                   placeholder="Enter your password"
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-invalid={passwordInvalid}
+                  aria-describedby={passwordInvalid ? "login-password-error" : undefined}
+                  className={fieldControlClass(passwordInvalid)}
                 />
+                {passwordInvalid ? (
+                  <p id="login-password-error" className="text-xs text-rose-600">
+                    Enter your password to continue.
+                  </p>
+                ) : null}
               </label>
 
               <button
-                type="button"
+                type="submit"
                 className="h-11 w-full rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-brand-blue"
               >
                 Sign in

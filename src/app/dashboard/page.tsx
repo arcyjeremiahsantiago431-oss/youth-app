@@ -16,16 +16,23 @@ const modules = [
     href: "/dashboard/youth",
   },
   {
+    name: "Events",
+    description:
+      "Create shared gatherings used by Attendance, Finance, and For Leaders.",
+    accent: "bg-brand-maroon",
+    href: "/dashboard/events",
+  },
+  {
     name: "Attendance",
     description: "Log event attendance and flag youth who need follow-up.",
     accent: "bg-brand-maroon",
     href: "/dashboard/attendance",
   },
   {
-    name: "Follow-ups",
-    description: "Assign care tasks and monitor completion by leaders.",
+    name: "For Leaders",
+    description: "Assign transpo, food, hosting, and custom roles with clear ownership.",
     accent: "bg-brand-yellow",
-    href: "/dashboard/attendance",
+    href: "/dashboard/leaders",
   },
   {
     name: "Finance",

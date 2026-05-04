@@ -2,6 +2,10 @@
 
 import { useMemo, useState } from "react";
 import AppShell from "@/components/dashboard/app-shell";
+import { useMinistryEvents } from "@/context/ministry-events-context";
+import { formatLongDate, formatLongDateTime } from "@/lib/format-date";
+import { fieldControlClass } from "@/lib/form-field-styles";
+import { RequiredStar } from "@/components/form/required-star";
 
 type PeriodKey = "day" | "week" | "month" | "year";
 type ActivityType = "Fellowship" | "Huddle" | "Party";
@@ -14,6 +18,7 @@ type DonationRow = {
   amount: number;
   activity: ActivityType;
   donatedOn: string;
+  linkedEventId: string;
   recordedAt: string;
   lastEditedAt: string;
   lastEditedBy: string;
@@ -26,6 +31,7 @@ type ExpenseRow = {
   amount: number;
   activity: ActivityType;
   spentOn: string;
+  linkedEventId: string;
   recordedAt: string;
   lastEditedAt: string;
   lastEditedBy: string;
@@ -77,8 +83,10 @@ const getDateRangeForPeriod = (period: PeriodKey, now: Date) => {
 };
 
 export default function FinancePage() {
+  const { sortedEvents } = useMinistryEvents();
   const [mainTab, setMainTab] = useState<FinanceMainTab>("entry");
   const [listSubTab, setListSubTab] = useState<ListSubTab>("donations");
+  const [listEventFilter, setListEventFilter] = useState<string>("");
   const [leaderName, setLeaderName] = useState<string>("");
 
   const [donorNameInput, setDonorNameInput] = useState<string>("");
@@ -98,6 +106,8 @@ export default function FinancePage() {
   );
   const [expenseActivityInput, setExpenseActivityInput] =
     useState<ActivityType>("Fellowship");
+  const [donationLinkedEventId, setDonationLinkedEventId] = useState<string>("");
+  const [expenseLinkedEventId, setExpenseLinkedEventId] = useState<string>("");
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
 
   const [editingDonationId, setEditingDonationId] = useState<string | null>(null);
@@ -106,7 +116,17 @@ export default function FinancePage() {
     amount: string;
     donatedOn: string;
     activity: ActivityType;
+    linkedEventId: string;
   } | null>(null);
+
+  const [donationDonorInvalid, setDonationDonorInvalid] = useState(false);
+  const [donationAmountInvalid, setDonationAmountInvalid] = useState(false);
+  const [expenseItemInvalid, setExpenseItemInvalid] = useState(false);
+  const [expenseAmountInvalid, setExpenseAmountInvalid] = useState(false);
+  const [donationEditDonorInvalid, setDonationEditDonorInvalid] = useState(false);
+  const [donationEditAmountInvalid, setDonationEditAmountInvalid] = useState(false);
+  const [expenseEditItemInvalid, setExpenseEditItemInvalid] = useState(false);
+  const [expenseEditAmountInvalid, setExpenseEditAmountInvalid] = useState(false);
 
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [expenseEditDraft, setExpenseEditDraft] = useState<{
@@ -115,9 +135,26 @@ export default function FinancePage() {
     amount: string;
     spentOn: string;
     activity: ActivityType;
+    linkedEventId: string;
   } | null>(null);
 
   const editorStamp = () => leaderName.trim() || "Unnamed leader";
+
+  const resolveEventLabel = (id: string) => {
+    if (!id) return "";
+    const ev = sortedEvents.find((e) => e.id === id);
+    return ev ? `${ev.name} (${formatLongDate(ev.date)})` : "Removed event";
+  };
+
+  const listFilteredDonations = useMemo(() => {
+    if (!listEventFilter) return donations;
+    return donations.filter((d) => d.linkedEventId === listEventFilter);
+  }, [donations, listEventFilter]);
+
+  const listFilteredExpenses = useMemo(() => {
+    if (!listEventFilter) return expenses;
+    return expenses.filter((d) => d.linkedEventId === listEventFilter);
+  }, [expenses, listEventFilter]);
 
   const activeRange = useMemo(
     () => getDateRangeForPeriod(selectedPeriod, new Date()),
@@ -203,47 +240,54 @@ export default function FinancePage() {
 
   const formatCurrency = (value: number) =>
     `PHP ${value.toLocaleString("en-PH", { maximumFractionDigits: 0 })}`;
-  const formatDateTime = (value: string) =>
-    new Date(value).toLocaleString("en-PH", {
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
 
   const addDonation = () => {
     const parsed = Number(donationInput);
     const trimmedDonorName = donorNameInput.trim();
-    if (trimmedDonorName && !Number.isNaN(parsed) && parsed > 0) {
-      const now = new Date().toISOString();
-      const by = editorStamp();
-      setDonations((current) => [
-        {
-          id: `donation-${Date.now()}`,
-          donorName: trimmedDonorName,
-          amount: parsed,
-          activity: donationActivityInput,
-          donatedOn: donationDateInput || todayDateString(),
-          recordedAt: now,
-          lastEditedAt: now,
-          lastEditedBy: by,
-        },
-        ...current,
-      ]);
-      setDonorNameInput("");
-      setDonationInput("");
-      setDonationDateInput(todayDateString());
-      setDonationActivityInput("Fellowship");
+    const donorBad = !trimmedDonorName;
+    const amountBad = Number.isNaN(parsed) || parsed <= 0;
+    if (donorBad || amountBad) {
+      setDonationDonorInvalid(donorBad);
+      setDonationAmountInvalid(amountBad);
+      return;
     }
+    setDonationDonorInvalid(false);
+    setDonationAmountInvalid(false);
+    const now = new Date().toISOString();
+    const by = editorStamp();
+    setDonations((current) => [
+      {
+        id: `donation-${Date.now()}`,
+        donorName: trimmedDonorName,
+        amount: parsed,
+        activity: donationActivityInput,
+        donatedOn: donationDateInput || todayDateString(),
+        linkedEventId: donationLinkedEventId,
+        recordedAt: now,
+        lastEditedAt: now,
+        lastEditedBy: by,
+      },
+      ...current,
+    ]);
+    setDonorNameInput("");
+    setDonationInput("");
+    setDonationDateInput(todayDateString());
+    setDonationActivityInput("Fellowship");
+    setDonationLinkedEventId("");
   };
 
   const addExpense = () => {
     const parsed = Number(newAmount);
     const trimmedItem = newItem.trim();
-    if (!trimmedItem || Number.isNaN(parsed) || parsed <= 0) {
+    const itemBad = !trimmedItem;
+    const amountBad = Number.isNaN(parsed) || parsed <= 0;
+    if (itemBad || amountBad) {
+      setExpenseItemInvalid(itemBad);
+      setExpenseAmountInvalid(amountBad);
       return;
     }
+    setExpenseItemInvalid(false);
+    setExpenseAmountInvalid(false);
 
     const now = new Date().toISOString();
     const by = editorStamp();
@@ -254,6 +298,7 @@ export default function FinancePage() {
       amount: parsed,
       activity: expenseActivityInput,
       spentOn: expenseDateInput || todayDateString(),
+      linkedEventId: expenseLinkedEventId,
       recordedAt: now,
       lastEditedAt: now,
       lastEditedBy: by,
@@ -264,28 +309,42 @@ export default function FinancePage() {
     setNewAmount("");
     setExpenseDateInput(todayDateString());
     setExpenseActivityInput("Fellowship");
+    setExpenseLinkedEventId("");
   };
 
   const startEditDonation = (row: DonationRow) => {
+    setDonationEditDonorInvalid(false);
+    setDonationEditAmountInvalid(false);
     setEditingDonationId(row.id);
     setDonationEditDraft({
       donorName: row.donorName,
       amount: String(row.amount),
       donatedOn: row.donatedOn,
       activity: row.activity,
+      linkedEventId: row.linkedEventId ?? "",
     });
   };
 
   const cancelEditDonation = () => {
     setEditingDonationId(null);
     setDonationEditDraft(null);
+    setDonationEditDonorInvalid(false);
+    setDonationEditAmountInvalid(false);
   };
 
   const saveDonationEdit = () => {
     if (!editingDonationId || !donationEditDraft) return;
     const amount = Number(donationEditDraft.amount);
     const name = donationEditDraft.donorName.trim();
-    if (!name || Number.isNaN(amount) || amount <= 0) return;
+    const donorBad = !name;
+    const amountBad = Number.isNaN(amount) || amount <= 0;
+    if (donorBad || amountBad) {
+      setDonationEditDonorInvalid(donorBad);
+      setDonationEditAmountInvalid(amountBad);
+      return;
+    }
+    setDonationEditDonorInvalid(false);
+    setDonationEditAmountInvalid(false);
     const now = new Date().toISOString();
     const by = editorStamp();
     setDonations((current) =>
@@ -297,6 +356,7 @@ export default function FinancePage() {
               amount,
               donatedOn: donationEditDraft.donatedOn,
               activity: donationEditDraft.activity,
+              linkedEventId: donationEditDraft.linkedEventId,
               lastEditedAt: now,
               lastEditedBy: by,
             }
@@ -313,6 +373,8 @@ export default function FinancePage() {
   };
 
   const startEditExpense = (row: ExpenseRow) => {
+    setExpenseEditItemInvalid(false);
+    setExpenseEditAmountInvalid(false);
     setEditingExpenseId(row.id);
     setExpenseEditDraft({
       item: row.item,
@@ -320,19 +382,30 @@ export default function FinancePage() {
       amount: String(row.amount),
       spentOn: row.spentOn,
       activity: row.activity,
+      linkedEventId: row.linkedEventId ?? "",
     });
   };
 
   const cancelEditExpense = () => {
     setEditingExpenseId(null);
     setExpenseEditDraft(null);
+    setExpenseEditItemInvalid(false);
+    setExpenseEditAmountInvalid(false);
   };
 
   const saveExpenseEdit = () => {
     if (!editingExpenseId || !expenseEditDraft) return;
     const amount = Number(expenseEditDraft.amount);
     const item = expenseEditDraft.item.trim();
-    if (!item || Number.isNaN(amount) || amount <= 0) return;
+    const itemBad = !item;
+    const amountBad = Number.isNaN(amount) || amount <= 0;
+    if (itemBad || amountBad) {
+      setExpenseEditItemInvalid(itemBad);
+      setExpenseEditAmountInvalid(amountBad);
+      return;
+    }
+    setExpenseEditItemInvalid(false);
+    setExpenseEditAmountInvalid(false);
     const now = new Date().toISOString();
     const by = editorStamp();
     setExpenses((current) =>
@@ -345,6 +418,7 @@ export default function FinancePage() {
               amount,
               spentOn: expenseEditDraft.spentOn,
               activity: expenseEditDraft.activity,
+              linkedEventId: expenseEditDraft.linkedEventId,
               lastEditedAt: now,
               lastEditedBy: by,
             }
@@ -370,7 +444,7 @@ export default function FinancePage() {
   return (
     <AppShell
       title="Finance"
-      subtitle="Track donations and expenses by activity and date range for ministry accountability."
+      subtitle="Track donations and expenses by activity, date range, and optional links to shared ministry events."
     >
       <section className="glass-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -460,7 +534,7 @@ export default function FinancePage() {
                 type="text"
                 value={leaderName}
                 onChange={(event) => setLeaderName(event.target.value)}
-                className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                className={fieldControlClass(false)}
                 placeholder="e.g. Pastor Ana"
               />
             </label>
@@ -476,27 +550,56 @@ export default function FinancePage() {
                 <label className="space-y-1 sm:col-span-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     Donor Name
+                    <RequiredStar />
                   </span>
                   <input
                     type="text"
                     value={donorNameInput}
-                    onChange={(event) => setDonorNameInput(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    onChange={(event) => {
+                      setDonorNameInput(event.target.value);
+                      if (donationDonorInvalid && event.target.value.trim())
+                        setDonationDonorInvalid(false);
+                    }}
+                    aria-invalid={donationDonorInvalid}
+                    aria-describedby={
+                      donationDonorInvalid ? "finance-donation-donor-error" : undefined
+                    }
+                    className={fieldControlClass(donationDonorInvalid)}
                     placeholder="Enter donor name"
                   />
+                  {donationDonorInvalid ? (
+                    <span id="finance-donation-donor-error" className="text-xs text-rose-600">
+                      Donor name is required.
+                    </span>
+                  ) : null}
                 </label>
                 <label className="space-y-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     Donation Amount
+                    <RequiredStar />
                   </span>
                   <input
                     type="number"
                     min="0"
                     value={donationInput}
-                    onChange={(event) => setDonationInput(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    onChange={(event) => {
+                      setDonationInput(event.target.value);
+                      const n = Number(event.target.value);
+                      if (donationAmountInvalid && !Number.isNaN(n) && n > 0)
+                        setDonationAmountInvalid(false);
+                    }}
+                    aria-invalid={donationAmountInvalid}
+                    aria-describedby={
+                      donationAmountInvalid ? "finance-donation-amount-error" : undefined
+                    }
+                    className={fieldControlClass(donationAmountInvalid)}
                     placeholder="Enter donation amount"
                   />
+                  {donationAmountInvalid ? (
+                    <span id="finance-donation-amount-error" className="text-xs text-rose-600">
+                      Enter an amount greater than zero.
+                    </span>
+                  ) : null}
                 </label>
                 <label className="space-y-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -506,7 +609,7 @@ export default function FinancePage() {
                     type="date"
                     value={donationDateInput}
                     onChange={(event) => setDonationDateInput(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    className={fieldControlClass(false)}
                   />
                 </label>
                 <label className="space-y-1 sm:col-span-2">
@@ -518,10 +621,27 @@ export default function FinancePage() {
                     onChange={(event) =>
                       setDonationActivityInput(event.target.value as ActivityType)
                     }
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    className={fieldControlClass(false)}
                   >
                     {activityOptions.map((activity) => (
                       <option key={activity}>{activity}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Link to event (optional)
+                  </span>
+                  <select
+                    value={donationLinkedEventId}
+                    onChange={(event) => setDonationLinkedEventId(event.target.value)}
+                    className={fieldControlClass(false)}
+                  >
+                    <option value="">No specific event</option>
+                    {sortedEvents.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name} — {formatLongDate(ev.date)}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -548,14 +668,28 @@ export default function FinancePage() {
                 <label className="space-y-1 sm:col-span-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     Product / Expense Item
+                    <RequiredStar />
                   </span>
                   <input
                     type="text"
                     value={newItem}
-                    onChange={(event) => setNewItem(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    onChange={(event) => {
+                      setNewItem(event.target.value);
+                      if (expenseItemInvalid && event.target.value.trim())
+                        setExpenseItemInvalid(false);
+                    }}
+                    aria-invalid={expenseItemInvalid}
+                    aria-describedby={
+                      expenseItemInvalid ? "finance-expense-item-error" : undefined
+                    }
+                    className={fieldControlClass(expenseItemInvalid)}
                     placeholder="Enter item"
                   />
+                  {expenseItemInvalid ? (
+                    <span id="finance-expense-item-error" className="text-xs text-rose-600">
+                      Describe the expense before saving.
+                    </span>
+                  ) : null}
                 </label>
                 <label className="space-y-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -564,7 +698,7 @@ export default function FinancePage() {
                   <select
                     value={newCategory}
                     onChange={(event) => setNewCategory(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    className={fieldControlClass(false)}
                   >
                     {expenseCategories.map((c) => (
                       <option key={c}>{c}</option>
@@ -574,15 +708,30 @@ export default function FinancePage() {
                 <label className="space-y-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     Amount
+                    <RequiredStar />
                   </span>
                   <input
                     type="number"
                     min="0"
                     value={newAmount}
-                    onChange={(event) => setNewAmount(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    onChange={(event) => {
+                      setNewAmount(event.target.value);
+                      const n = Number(event.target.value);
+                      if (expenseAmountInvalid && !Number.isNaN(n) && n > 0)
+                        setExpenseAmountInvalid(false);
+                    }}
+                    aria-invalid={expenseAmountInvalid}
+                    aria-describedby={
+                      expenseAmountInvalid ? "finance-expense-amount-error" : undefined
+                    }
+                    className={fieldControlClass(expenseAmountInvalid)}
                     placeholder="Enter amount"
                   />
+                  {expenseAmountInvalid ? (
+                    <span id="finance-expense-amount-error" className="text-xs text-rose-600">
+                      Enter an amount greater than zero.
+                    </span>
+                  ) : null}
                 </label>
                 <label className="space-y-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -592,7 +741,7 @@ export default function FinancePage() {
                     type="date"
                     value={expenseDateInput}
                     onChange={(event) => setExpenseDateInput(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    className={fieldControlClass(false)}
                   />
                 </label>
                 <label className="space-y-1">
@@ -604,10 +753,27 @@ export default function FinancePage() {
                     onChange={(event) =>
                       setExpenseActivityInput(event.target.value as ActivityType)
                     }
-                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                    className={fieldControlClass(false)}
                   >
                     {activityOptions.map((activity) => (
                       <option key={activity}>{activity}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Link to event (optional)
+                  </span>
+                  <select
+                    value={expenseLinkedEventId}
+                    onChange={(event) => setExpenseLinkedEventId(event.target.value)}
+                    className={fieldControlClass(false)}
+                  >
+                    <option value="">No specific event</option>
+                    {sortedEvents.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name} — {formatLongDate(ev.date)}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -825,23 +991,52 @@ export default function FinancePage() {
                 onClick={() => setListSubTab("donations")}
                 className={tabButtonClass(listSubTab === "donations")}
               >
-                Donations ({donations.length})
+                Donations (
+                {listEventFilter
+                  ? `${listFilteredDonations.length} of ${donations.length}`
+                  : listFilteredDonations.length}
+                )
               </button>
               <button
                 type="button"
                 onClick={() => setListSubTab("expenses")}
                 className={tabButtonClass(listSubTab === "expenses")}
               >
-                Expenses ({expenses.length})
+                Expenses (
+                {listEventFilter
+                  ? `${listFilteredExpenses.length} of ${expenses.length}`
+                  : listFilteredExpenses.length}
+                )
               </button>
             </div>
+            <label className="mt-4 block max-w-md space-y-1">
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                Filter lists by event
+              </span>
+              <select
+                value={listEventFilter}
+                onChange={(event) => setListEventFilter(event.target.value)}
+                className={fieldControlClass(false)}
+              >
+                <option value="">All events</option>
+                {sortedEvents.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.name} — {formatLongDate(ev.date)}
+                  </option>
+                ))}
+              </select>
+            </label>
 
             {listSubTab === "donations" ? (
               <div className="mt-4 space-y-3">
                 {donations.length === 0 ? (
                   <p className="text-sm text-slate-500">No donations yet.</p>
+                ) : listFilteredDonations.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    No donations match this event filter.
+                  </p>
                 ) : (
-                  donations.map((row) => {
+                  listFilteredDonations.map((row) => {
                     const isEditing = editingDonationId === row.id;
                     return (
                       <article
@@ -854,33 +1049,66 @@ export default function FinancePage() {
                               <label className="space-y-1 sm:col-span-2">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                                   Donor Name
+                                  <RequiredStar />
                                 </span>
                                 <input
                                   type="text"
                                   value={donationEditDraft.donorName}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
                                     setDonationEditDraft((d) =>
                                       d ? { ...d, donorName: event.target.value } : d,
-                                    )
+                                    );
+                                    if (donationEditDonorInvalid && event.target.value.trim())
+                                      setDonationEditDonorInvalid(false);
+                                  }}
+                                  aria-invalid={donationEditDonorInvalid}
+                                  aria-describedby={
+                                    donationEditDonorInvalid
+                                      ? "edit-donation-donor-error"
+                                      : undefined
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(donationEditDonorInvalid)}
                                 />
+                                {donationEditDonorInvalid ? (
+                                  <span id="edit-donation-donor-error" className="text-xs text-rose-600">
+                                    Donor name is required.
+                                  </span>
+                                ) : null}
                               </label>
                               <label className="space-y-1">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                                   Amount
+                                  <RequiredStar />
                                 </span>
                                 <input
                                   type="number"
                                   min="0"
                                   value={donationEditDraft.amount}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
                                     setDonationEditDraft((d) =>
                                       d ? { ...d, amount: event.target.value } : d,
+                                    );
+                                    const n = Number(event.target.value);
+                                    if (
+                                      donationEditAmountInvalid &&
+                                      !Number.isNaN(n) &&
+                                      n > 0
                                     )
+                                      setDonationEditAmountInvalid(false);
+                                  }}
+                                  aria-invalid={donationEditAmountInvalid}
+                                  aria-describedby={
+                                    donationEditAmountInvalid
+                                      ? "edit-donation-amount-error"
+                                      : undefined
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(donationEditAmountInvalid)}
                                 />
+                                {donationEditAmountInvalid ? (
+                                  <span id="edit-donation-amount-error" className="text-xs text-rose-600">
+                                    Enter an amount greater than zero.
+                                  </span>
+                                ) : null}
                               </label>
                               <label className="space-y-1">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -894,7 +1122,7 @@ export default function FinancePage() {
                                       d ? { ...d, donatedOn: event.target.value } : d,
                                     )
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(false)}
                                 />
                               </label>
                               <label className="space-y-1 sm:col-span-2">
@@ -914,10 +1142,31 @@ export default function FinancePage() {
                                         : d,
                                     )
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(false)}
                                 >
                                   {activityOptions.map((a) => (
                                     <option key={a}>{a}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="space-y-1 sm:col-span-2">
+                                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                                  Linked event
+                                </span>
+                                <select
+                                  value={donationEditDraft.linkedEventId}
+                                  onChange={(event) =>
+                                    setDonationEditDraft((d) =>
+                                      d ? { ...d, linkedEventId: event.target.value } : d,
+                                    )
+                                  }
+                                  className={fieldControlClass(false)}
+                                >
+                                  <option value="">No specific event</option>
+                                  {sortedEvents.map((ev) => (
+                                    <option key={ev.id} value={ev.id}>
+                                      {ev.name} — {formatLongDate(ev.date)}
+                                    </option>
                                   ))}
                                 </select>
                               </label>
@@ -948,8 +1197,13 @@ export default function FinancePage() {
                                   {formatCurrency(row.amount)}
                                 </p>
                                 <p className="mt-1 text-xs text-slate-500">
-                                  {row.activity} · donated {row.donatedOn}
+                                  {row.activity} · donated {formatLongDate(row.donatedOn)}
                                 </p>
+                                {row.linkedEventId ? (
+                                  <p className="mt-1 text-xs font-medium text-brand-blue">
+                                    Event: {resolveEventLabel(row.linkedEventId)}
+                                  </p>
+                                ) : null}
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 <button
@@ -969,10 +1223,10 @@ export default function FinancePage() {
                               </div>
                             </div>
                             <p className="mt-2 text-xs text-slate-500">
-                              Recorded: {formatDateTime(row.recordedAt)}
+                              Recorded: {formatLongDateTime(row.recordedAt)}
                             </p>
                             <p className="text-xs text-slate-500">
-                              Last edited: {formatDateTime(row.lastEditedAt)} · by{" "}
+                              Last edited: {formatLongDateTime(row.lastEditedAt)} · by{" "}
                               {row.lastEditedBy}
                             </p>
                           </>
@@ -986,8 +1240,12 @@ export default function FinancePage() {
               <div className="mt-4 space-y-3">
                 {expenses.length === 0 ? (
                   <p className="text-sm text-slate-500">No expenses yet.</p>
+                ) : listFilteredExpenses.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    No expenses match this event filter.
+                  </p>
                 ) : (
-                  expenses.map((row) => {
+                  listFilteredExpenses.map((row) => {
                     const isEditing = editingExpenseId === row.id;
                     return (
                       <article
@@ -1000,17 +1258,29 @@ export default function FinancePage() {
                               <label className="space-y-1 sm:col-span-2">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                                   Product / Expense Item
+                                  <RequiredStar />
                                 </span>
                                 <input
                                   type="text"
                                   value={expenseEditDraft.item}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
                                     setExpenseEditDraft((d) =>
                                       d ? { ...d, item: event.target.value } : d,
-                                    )
+                                    );
+                                    if (expenseEditItemInvalid && event.target.value.trim())
+                                      setExpenseEditItemInvalid(false);
+                                  }}
+                                  aria-invalid={expenseEditItemInvalid}
+                                  aria-describedby={
+                                    expenseEditItemInvalid ? "edit-expense-item-error" : undefined
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(expenseEditItemInvalid)}
                                 />
+                                {expenseEditItemInvalid ? (
+                                  <span id="edit-expense-item-error" className="text-xs text-rose-600">
+                                    Describe the expense before saving.
+                                  </span>
+                                ) : null}
                               </label>
                               <label className="space-y-1">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -1023,7 +1293,7 @@ export default function FinancePage() {
                                       d ? { ...d, category: event.target.value } : d,
                                     )
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(false)}
                                 >
                                   {expenseCategories.map((c) => (
                                     <option key={c}>{c}</option>
@@ -1033,18 +1303,33 @@ export default function FinancePage() {
                               <label className="space-y-1">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
                                   Amount
+                                  <RequiredStar />
                                 </span>
                                 <input
                                   type="number"
                                   min="0"
                                   value={expenseEditDraft.amount}
-                                  onChange={(event) =>
+                                  onChange={(event) => {
                                     setExpenseEditDraft((d) =>
                                       d ? { ...d, amount: event.target.value } : d,
-                                    )
+                                    );
+                                    const n = Number(event.target.value);
+                                    if (expenseEditAmountInvalid && !Number.isNaN(n) && n > 0)
+                                      setExpenseEditAmountInvalid(false);
+                                  }}
+                                  aria-invalid={expenseEditAmountInvalid}
+                                  aria-describedby={
+                                    expenseEditAmountInvalid
+                                      ? "edit-expense-amount-error"
+                                      : undefined
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(expenseEditAmountInvalid)}
                                 />
+                                {expenseEditAmountInvalid ? (
+                                  <span id="edit-expense-amount-error" className="text-xs text-rose-600">
+                                    Enter an amount greater than zero.
+                                  </span>
+                                ) : null}
                               </label>
                               <label className="space-y-1">
                                 <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -1058,7 +1343,7 @@ export default function FinancePage() {
                                       d ? { ...d, spentOn: event.target.value } : d,
                                     )
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(false)}
                                 />
                               </label>
                               <label className="space-y-1 sm:col-span-2">
@@ -1078,10 +1363,31 @@ export default function FinancePage() {
                                         : d,
                                     )
                                   }
-                                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+                                  className={fieldControlClass(false)}
                                 >
                                   {activityOptions.map((a) => (
                                     <option key={a}>{a}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="space-y-1 sm:col-span-2">
+                                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                                  Linked event
+                                </span>
+                                <select
+                                  value={expenseEditDraft.linkedEventId}
+                                  onChange={(event) =>
+                                    setExpenseEditDraft((d) =>
+                                      d ? { ...d, linkedEventId: event.target.value } : d,
+                                    )
+                                  }
+                                  className={fieldControlClass(false)}
+                                >
+                                  <option value="">No specific event</option>
+                                  {sortedEvents.map((ev) => (
+                                    <option key={ev.id} value={ev.id}>
+                                      {ev.name} — {formatLongDate(ev.date)}
+                                    </option>
                                   ))}
                                 </select>
                               </label>
@@ -1112,8 +1418,14 @@ export default function FinancePage() {
                                   {formatCurrency(row.amount)}
                                 </p>
                                 <p className="mt-1 text-xs text-slate-500">
-                                  {row.category} · {row.activity} · spent {row.spentOn}
+                                  {row.category} · {row.activity} · spent{" "}
+                                  {formatLongDate(row.spentOn)}
                                 </p>
+                                {row.linkedEventId ? (
+                                  <p className="mt-1 text-xs font-medium text-brand-blue">
+                                    Event: {resolveEventLabel(row.linkedEventId)}
+                                  </p>
+                                ) : null}
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 <button
@@ -1133,10 +1445,10 @@ export default function FinancePage() {
                               </div>
                             </div>
                             <p className="mt-2 text-xs text-slate-500">
-                              Recorded: {formatDateTime(row.recordedAt)}
+                              Recorded: {formatLongDateTime(row.recordedAt)}
                             </p>
                             <p className="text-xs text-slate-500">
-                              Last edited: {formatDateTime(row.lastEditedAt)} · by{" "}
+                              Last edited: {formatLongDateTime(row.lastEditedAt)} · by{" "}
                               {row.lastEditedBy}
                             </p>
                           </>

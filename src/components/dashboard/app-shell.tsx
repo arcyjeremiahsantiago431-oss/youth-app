@@ -8,8 +8,10 @@ import type { ReactNode } from "react";
 const links = [
   { href: "/dashboard", label: "Overview" },
   { href: "/dashboard/youth", label: "Youth" },
+  { href: "/dashboard/events", label: "Events" },
   { href: "/dashboard/attendance", label: "Attendance" },
   { href: "/dashboard/finance", label: "Finance" },
+  { href: "/dashboard/leaders", label: "For Leaders" },
 ];
 
 type AppShellProps = {

@@ -1,31 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, type KeyboardEvent } from "react";
 import AppShell from "@/components/dashboard/app-shell";
+import {
+  type AttendanceStatus,
+  type EventActivity,
+  useMinistryEvents,
+} from "@/context/ministry-events-context";
+import { formatLongDate, formatLongDateTime } from "@/lib/format-date";
+import { fieldControlClass } from "@/lib/form-field-styles";
+import { RequiredStar } from "@/components/form/required-star";
 
-type ActivityType = "Fellowship" | "Huddle" | "Party" | "General";
-type AttendanceStatus = "present" | "absent" | "late" | "excused";
 type AttendanceMainTab = "events" | "roll" | "overview";
 
 type YouthRoster = { id: string; name: string };
 
-type AttendanceEvent = {
-  id: string;
-  name: string;
-  date: string;
-  activity: ActivityType;
-  notes: string;
-  createdAt: string;
-};
-
-const activityOptions: ActivityType[] = [
-  "Fellowship",
-  "Huddle",
-  "Party",
-  "General",
-];
-
-const activityAccent: Record<ActivityType, string> = {
+const activityAccent: Record<EventActivity, string> = {
   Fellowship: "border-brand-blue/35 bg-brand-blue/5 text-brand-blue",
   Huddle: "border-brand-maroon/35 bg-brand-maroon/5 text-brand-maroon",
   Party: "border-brand-yellow/60 bg-brand-yellow/15 text-slate-900",
@@ -46,8 +37,6 @@ const MOCK_ROSTER: YouthRoster[] = [
   { id: "y4", name: "Nathan Dela Cruz" },
   { id: "y5", name: "Sample Youth E" },
 ];
-
-const todayDateString = () => new Date().toISOString().split("T")[0];
 
 const normalizeRollSearch = (q: string) => q.trim().toLowerCase();
 
@@ -78,28 +67,19 @@ function statsFromRoll(roll: Record<string, AttendanceStatus>) {
 }
 
 export default function AttendancePage() {
+  const {
+    events,
+    sortedEvents,
+    rolls,
+    deleteEvent: removeMinistryEvent,
+    setRollStatus,
+    markAllPresent: markAllPresentForEvent,
+    resetRollToAbsent,
+  } = useMinistryEvents();
+
   const [mainTab, setMainTab] = useState<AttendanceMainTab>("events");
-  const [events, setEvents] = useState<AttendanceEvent[]>([]);
-  const [rolls, setRolls] = useState<Record<string, Record<string, AttendanceStatus>>>(
-    {},
-  );
-
-  const [eventNameInput, setEventNameInput] = useState("");
-  const [eventDateInput, setEventDateInput] = useState(todayDateString());
-  const [eventActivityInput, setEventActivityInput] =
-    useState<ActivityType>("General");
-  const [eventNotesInput, setEventNotesInput] = useState("");
-
   const [selectedEventId, setSelectedEventId] = useState<string>("");
   const [rollSearchQuery, setRollSearchQuery] = useState("");
-
-  const sortedEvents = useMemo(
-    () =>
-      [...events].sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-      ),
-    [events],
-  );
 
   const selectedEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) ?? null,
@@ -142,6 +122,9 @@ export default function AttendancePage() {
     return statsFromRoll(rollForSelected);
   }, [selectedEventId, rollForSelected]);
 
+  const rollEventRequiredInvalid =
+    mainTab === "roll" && sortedEvents.length > 0 && !selectedEventId;
+
   const filteredRoster = useMemo(() => {
     const q = normalizeRollSearch(rollSearchQuery);
     if (!q) return MOCK_ROSTER;
@@ -163,38 +146,9 @@ export default function AttendancePage() {
     }
   };
 
-  const addEvent = () => {
-    const name = eventNameInput.trim();
-    if (!name) return;
-    const id = `evt-${Date.now()}`;
-    const now = new Date().toISOString();
-    const newEvent: AttendanceEvent = {
-      id,
-      name,
-      date: eventDateInput || todayDateString(),
-      activity: eventActivityInput,
-      notes: eventNotesInput.trim(),
-      createdAt: now,
-    };
-    setEvents((e) => [newEvent, ...e]);
-    setRolls((r) => ({ ...r, [id]: defaultRoll() }));
-    setEventNameInput("");
-    setEventDateInput(todayDateString());
-    setEventActivityInput("General");
-    setEventNotesInput("");
-    setSelectedEventId(id);
-    setRollSearchQuery("");
-    setMainTab("roll");
-  };
-
   const deleteEvent = (id: string) => {
     if (!window.confirm("Delete this event and its attendance?")) return;
-    setEvents((e) => e.filter((ev) => ev.id !== id));
-    setRolls((r) => {
-      const next = { ...r };
-      delete next[id];
-      return next;
-    });
+    removeMinistryEvent(id);
     if (selectedEventId === id) {
       setSelectedEventId("");
       setRollSearchQuery("");
@@ -203,26 +157,21 @@ export default function AttendancePage() {
 
   const setStatus = (youthId: string, status: AttendanceStatus) => {
     if (!selectedEventId) return;
-    setRolls((r) => {
-      const current = { ...(r[selectedEventId] ?? defaultRoll()) };
-      current[youthId] = status;
-      return { ...r, [selectedEventId]: current };
-    });
+    setRollStatus(selectedEventId, youthId, status);
   };
 
   const markAllPresent = () => {
     if (!selectedEventId) return;
-    const next: Record<string, AttendanceStatus> = {};
-    MOCK_ROSTER.forEach((y) => {
-      next[y.id] = "present";
-    });
-    setRolls((r) => ({ ...r, [selectedEventId]: next }));
+    markAllPresentForEvent(
+      selectedEventId,
+      MOCK_ROSTER.map((y) => y.id),
+    );
   };
 
   const resetRoll = () => {
     if (!selectedEventId) return;
     if (!window.confirm("Reset all youth on this roll to Absent?")) return;
-    setRolls((r) => ({ ...r, [selectedEventId]: defaultRoll() }));
+    resetRollToAbsent(selectedEventId, MOCK_ROSTER.map((y) => y.id));
   };
 
   const tabClass = (active: boolean, disabled?: boolean) =>
@@ -242,7 +191,7 @@ export default function AttendancePage() {
   return (
     <AppShell
       title="Attendance"
-      subtitle="Christ Young Ambassador Ministry — schedule gatherings, take roll, and review turnout."
+      subtitle="Christ Young Ambassador Ministry — take roll and review turnout. Create and edit gatherings on the Events page."
     >
       <section className="glass-card p-3 sm:p-4">
         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -275,7 +224,7 @@ export default function AttendancePage() {
         </div>
         {events.length === 0 ? (
           <p className="mt-2 text-xs text-slate-500">
-            Save your first event to unlock Take roll and Overview.
+            Add an event on the Events page to unlock Take roll and Overview.
           </p>
         ) : null}
       </section>
@@ -306,83 +255,34 @@ export default function AttendancePage() {
           </section>
 
           <section className="glass-card p-5 sm:p-6">
-            <h2 className="text-lg font-semibold text-slate-900">New event</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Events</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Same activity labels as Finance (Fellowship / Huddle / Party / General). Full
-              roster sync comes with Firebase + Youth directory.
+              Gatherings are shared across Attendance, Finance, and For Leaders. Create and
+              edit them in one place.
             </p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 sm:col-span-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Event name
-                </span>
-                <input
-                  type="text"
-                  value={eventNameInput}
-                  onChange={(e) => setEventNameInput(e.target.value)}
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
-                  placeholder="e.g. Sunday Youth Service"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Date
-                </span>
-                <input
-                  type="date"
-                  value={eventDateInput}
-                  onChange={(e) => setEventDateInput(e.target.value)}
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Activity
-                </span>
-                <select
-                  value={eventActivityInput}
-                  onChange={(e) =>
-                    setEventActivityInput(e.target.value as ActivityType)
-                  }
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
-                >
-                  {activityOptions.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 sm:col-span-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Notes (optional)
-                </span>
-                <input
-                  type="text"
-                  value={eventNotesInput}
-                  onChange={(e) => setEventNotesInput(e.target.value)}
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
-                  placeholder="Venue, speaker, reminders…"
-                />
-              </label>
-            </div>
-            <div className="mt-4">
-              <button type="button" onClick={addEvent} className={btnPrimary}>
-                Save event and go to roll
-              </button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                href="/dashboard/events"
+                className={`${btnPrimary} inline-flex no-underline`}
+              >
+                Open Events page
+              </Link>
             </div>
           </section>
 
           <section className="glass-card overflow-hidden p-0">
             <div className="border-b border-slate-200 bg-white/60 px-5 py-4 sm:px-6">
               <h2 className="text-lg font-semibold text-slate-900">Your events</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Same list as Events — quick access for roll and overview.
+              </p>
             </div>
             <div className="p-5 sm:p-6">
               {sortedEvents.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/80 px-6 py-10 text-center">
                   <p className="text-sm font-medium text-slate-800">No events yet</p>
                   <p className="mt-1 text-sm text-slate-500">
-                    Add a gathering above to start tracking attendance for CYAM.
+                    Add a gathering on the Events page to start tracking attendance for CYAM.
                   </p>
                 </div>
               ) : (
@@ -403,12 +303,15 @@ export default function AttendancePage() {
                               {ev.activity}
                             </span>
                           </div>
-                          <p className="mt-1 text-sm text-slate-600">{ev.date}</p>
+                          <p className="mt-1 text-sm text-slate-600">{formatLongDate(ev.date)}</p>
                           {ev.notes ? (
                             <p className="mt-1 line-clamp-2 text-sm text-slate-500">
                               {ev.notes}
                             </p>
                           ) : null}
+                          <p className="mt-2 text-xs text-slate-500">
+                            Created by {ev.createdBy} · {formatLongDateTime(ev.createdAt)}
+                          </p>
                           <div className="mt-3 flex flex-wrap items-center gap-3">
                             <div className="h-2 w-full max-w-[200px] overflow-hidden rounded-full bg-slate-200 sm:w-40">
                               <div
@@ -462,6 +365,7 @@ export default function AttendancePage() {
           <label className="mt-4 block max-w-xl space-y-1">
             <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
               Event
+              <RequiredStar />
             </span>
             <select
               value={selectedEventId}
@@ -469,15 +373,28 @@ export default function AttendancePage() {
                 setSelectedEventId(e.target.value);
                 setRollSearchQuery("");
               }}
-              className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none ring-brand-blue transition focus:border-brand-blue focus:ring-2"
+              aria-invalid={rollEventRequiredInvalid}
+              aria-describedby={
+                rollEventRequiredInvalid ? "roll-event-required-hint" : undefined
+              }
+              className={fieldControlClass(rollEventRequiredInvalid)}
             >
               <option value="">Select event…</option>
               {sortedEvents.map((ev) => (
                 <option key={ev.id} value={ev.id}>
-                  {ev.name} — {ev.date}
+                  {ev.name} — {formatLongDate(ev.date)}
                 </option>
               ))}
             </select>
+            {rollEventRequiredInvalid ? (
+              <span id="roll-event-required-hint" className="text-xs text-rose-600">
+                Choose a gathering to load the roster and save attendance.
+              </span>
+            ) : !selectedEventId ? (
+              <span className="text-xs text-slate-500">
+                Pick a date from the list above to take roll.
+              </span>
+            ) : null}
           </label>
 
           {selectedEvent && rollForSelected && rollSummary && (
@@ -494,7 +411,7 @@ export default function AttendancePage() {
                       >
                         {selectedEvent.activity}
                       </span>
-                      {selectedEvent.date}
+                      {formatLongDate(selectedEvent.date)}
                     </p>
                     {selectedEvent.notes ? (
                       <p className="mt-2 text-sm text-slate-500">{selectedEvent.notes}</p>
@@ -699,7 +616,7 @@ export default function AttendancePage() {
                             {ev.activity}
                           </span>
                         </div>
-                        <p className="mt-1 text-sm text-slate-500">{ev.date}</p>
+                        <p className="mt-1 text-sm text-slate-500">{formatLongDate(ev.date)}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-2xl font-bold text-brand-blue">{s.rate}%</p>
