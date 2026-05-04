@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-brand-background text-slate-900 antialiased;
+}
+
+.glass-card {
+  @apply rounded-xl2 border border-slate-200 bg-white/90 shadow-soft backdrop-blur;
+}
